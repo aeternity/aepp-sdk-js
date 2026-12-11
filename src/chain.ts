@@ -14,6 +14,7 @@ import {
 import Node from './Node.js';
 import { DryRunResult, DryRunResults, SignedTx } from './apis/node/index.js';
 import { decode, encode, Encoded, Encoding } from './utils/encoder.js';
+import decodeCallError from './contract/call-error.js';
 
 async function getEventInterval(
   type: 'key-block' | 'micro-block',
@@ -338,8 +339,13 @@ async function txDryRunHandler(key: string, onNode: Node): Promise<void> {
   const { results, txEvents } = dryRunRes;
   results.forEach(({ result, reason, ...resultPayload }, idx) => {
     const { resolve, reject, tx, accountAddress } = rs[idx];
-    if (result === 'ok') resolve({ ...resultPayload, txEvents });
-    else reject(Object.assign(new DryRunError(reason as string), { tx, accountAddress }));
+    if (result !== 'ok') {
+      reject(Object.assign(new DryRunError(reason as string), { tx, accountAddress }));
+      return;
+    }
+    const callError =
+      resultPayload.callObj != null ? decodeCallError(resultPayload.callObj) : undefined;
+    resolve({ ...resultPayload, txEvents, ...(callError != null && { callError }) });
   });
 }
 
@@ -353,6 +359,8 @@ async function txDryRunHandler(key: string, onNode: Node): Promise<void> {
  * @param options.txEvents - collect and return on-chain tx events that would result from the call
  * @param options.combine - Enables combining of similar requests to a single dry-run call
  * @param options.onNode - Node to use
+ * @returns dry-run result, `callError` is the decoded message of a contract call or creation that
+ * failed (reverted, aborted, ran out of gas), the promise is not rejected in this case
  */
 export async function txDryRun(
   tx: Encoded.Transaction,
@@ -363,7 +371,7 @@ export async function txDryRun(
     combine,
     onNode,
   }: { top?: TxDryRunArguments['top']; txEvents?: boolean; combine?: boolean; onNode: Node },
-): Promise<{ txEvents?: DryRunResults['txEvents'] } & DryRunResult> {
+): Promise<{ txEvents?: DryRunResults['txEvents']; callError?: string } & DryRunResult> {
   const key = combine === true ? [top, txEvents].join() : 'immediate';
   const requests = txDryRunRequests.get(key) ?? [];
   txDryRunRequests.set(key, requests);

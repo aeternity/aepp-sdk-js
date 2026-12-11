@@ -6,6 +6,7 @@
  */
 
 import { Encoder as Calldata } from '@aeternity/aepp-calldata';
+import decodeCallError from './call-error.js';
 import { Tag, AensName, DRY_RUN_ACCOUNT } from '../tx/builder/constants.js';
 import {
   buildContractIdByContractTx,
@@ -14,7 +15,7 @@ import {
   BuildTxOptions,
   buildTxHash,
 } from '../tx/builder/index.js';
-import { decode, Encoded } from '../utils/encoder.js';
+import { Encoded } from '../utils/encoder.js';
 import {
   MissingContractDefError,
   MissingContractAddressError,
@@ -181,32 +182,27 @@ class Contract<M extends ContractMethodsBase> {
     transaction: Encoded.Transaction | undefined,
     options: Parameters<Contract<M>['$decodeEvents']>[1],
   ): GetCallResultByHashReturnType<M, Fn> {
-    let message: string;
-    switch (returnType) {
-      case 'ok': {
-        const fnAci = this.#getFunctionAci(fnName);
-        return {
-          decodedResult: this._calldata.decode(this._name, fnAci.name, returnValue),
-          decodedEvents: this.$decodeEvents(log, options),
-        };
+    if (returnType === 'ok') {
+      const fnAci = this.#getFunctionAci(fnName);
+      return {
+        decodedResult: this._calldata.decode(this._name, fnAci.name, returnValue),
+        decodedEvents: this.$decodeEvents(log, options),
+      };
+    }
+    if (returnType !== 'revert' && returnType !== 'error') {
+      throw new InternalError(`Unknown return type: ${returnType}`);
+    }
+    const message = decodeCallError({ returnType, returnValue }) as string;
+    if (returnType === 'error') {
+      if (/Expected \d+ arguments, got \d+/.test(message)) {
+        throw new BytecodeMismatchError('ACI', `. Error provided by node: "${message}".`);
       }
-      case 'revert':
-        message = this._calldata.decodeFateString(returnValue);
-        break;
-      case 'error':
-        message = decode(returnValue).toString();
-        if (/Expected \d+ arguments, got \d+/.test(message)) {
-          throw new BytecodeMismatchError('ACI', `. Error provided by node: "${message}".`);
-        }
-        if (/Trying to call undefined function: <<\d+,\d+,\d+,\d+>>/.test(message)) {
-          throw new BytecodeMismatchError(
-            'ACI',
-            `. Error provided by node: "${message}", function name: ${fnName}.`,
-          );
-        }
-        break;
-      default:
-        throw new InternalError(`Unknown return type: ${returnType}`);
+      if (/Trying to call undefined function: <<\d+,\d+,\d+,\d+>>/.test(message)) {
+        throw new BytecodeMismatchError(
+          'ACI',
+          `. Error provided by node: "${message}", function name: ${fnName}.`,
+        );
+      }
     }
     throw new NodeInvocationError(message, transaction);
   }
