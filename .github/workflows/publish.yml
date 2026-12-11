@@ -34,11 +34,19 @@ jobs:
       - run: npm ci
       # the examples run against these services in `prepublishOnly`
       - run: docker compose up -d --wait --quiet-pull
+      # the examples use the public testnet and its shared test account, which makes them flaky
+      # (nonce and query races between its nodes), so a failed attempt is repeated
+      - name: Run the prepublish checks
+        run: |
+          for attempt in 1 2 3; do
+            npm run prepublishOnly && exit 0
+            echo "::warning::prepublish checks failed, attempt $attempt of 3"
+            git checkout -- package.json
+          done
+          exit 1
       - name: Publish
         if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master')
-        run: npm publish --access public
-      - name: Run the prepublish checks
-        if: github.event_name == 'pull_request'
-        run: npm run prepublishOnly
+        # the prepublish checks ran above
+        run: npm publish --access public --ignore-scripts --loglevel verbose
       - run: docker compose logs
         if: always()
