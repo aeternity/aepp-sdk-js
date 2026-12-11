@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [15.0.3](https://github.com/aeternity/aepp-sdk-js/compare/v15.0.2...v15.0.3) (2026-12-11)
+
+### Bug Fixes
+
+- **contract:** `txDryRun` returns the decoded message of a failed contract call or creation (reverted, aborted, ran out of gas) as `callError`, like `Contract` does, instead of only the encoded `callObj.returnValue` ([7c53fee](https://github.com/aeternity/aepp-sdk-js/commit/7c53feefcb8d06b22bc2fad61526d77f07e2b439)), closes [#2147](https://github.com/aeternity/aepp-sdk-js/issues/2147)
+
+### Dependencies
+
+- update `ws`, `puppeteer-core`, `markdown-it` and the dev dependencies `terser`, `cross-spawn`, `serialize-javascript`, `fast-uri`, `handlebars`, `shell-quote`
+
 ### [15.0.2](https://github.com/aeternity/aepp-sdk-js/compare/v15.0.1...v15.0.2) (2026-11-02)
 
 ### Bug Fixes
