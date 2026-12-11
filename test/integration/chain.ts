@@ -225,6 +225,7 @@ describe('Node Chain', () => {
 
   describe('txDryRun of a failing contract transaction', () => {
     let contract: Contract<{
+      init: (x: number) => void;
       ok: () => bigint;
       reverts: () => bigint;
       divides: (x: number) => bigint;
