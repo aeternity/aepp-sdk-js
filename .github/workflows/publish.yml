@@ -36,7 +36,7 @@ jobs:
       - run: docker compose up -d --wait --quiet-pull
       - name: Publish
         if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master')
-        run: npm publish --access public
+        run: npm publish --access public --loglevel verbose
       - name: Run the prepublish checks
         if: github.event_name == 'pull_request'
         run: npm run prepublishOnly
