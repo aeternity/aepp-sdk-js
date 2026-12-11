@@ -2,7 +2,16 @@ import { describe, it, before } from 'mocha';
 import { expect, should } from 'chai';
 import { stub } from 'sinon';
 import { getSdk, timeoutBlock, url } from '.';
-import { AeSdk, Tag, AccountMemory, Encoded, Node, Contract } from '../../src';
+import {
+  AeSdk,
+  Tag,
+  AccountMemory,
+  Encoded,
+  Node,
+  Contract,
+  buildTxAsync,
+  txDryRun,
+} from '../../src';
 import { assertNotNull, bindRequestCounter, indent } from '../utils';
 
 should();
@@ -212,5 +221,78 @@ describe('Node Chain', () => {
     ).map((r) => r.decodedResult);
     expect(results).to.eql(numbers.map((v) => BigInt(v * 100)));
     expect(getCount()).to.equal(1);
+  });
+
+  describe('txDryRun of a failing contract transaction', () => {
+    let contract: Contract<{
+      init: (x: number) => void;
+      ok: () => bigint;
+      reverts: () => bigint;
+      divides: (x: number) => bigint;
+    }>;
+
+    before(async () => {
+      contract = await Contract.initialize({
+        ...aeSdk.getContext(),
+        sourceCode: indent`
+          contract Test =
+            entrypoint init(x : int) =
+              require(x > 0, "init requires positive")
+            entrypoint ok() = 1
+            entrypoint reverts() : int =
+              require(false, "call reverted")
+              1
+            entrypoint divides(x : int) = 1 / x`,
+      });
+      await contract.$deploy([1]);
+    });
+
+    const dryRun = async (fn: string, args: unknown[], gasLimit?: number): Promise<any> => {
+      const tx = await buildTxAsync({
+        tag: Tag.ContractCallTx,
+        onNode: aeSdk.api,
+        callerId: aeSdk.address,
+        contractId: contract.$options.address as Encoded.ContractAddress,
+        callData: (contract as any)._calldata.encode('Test', fn, args),
+        gasLimit: gasLimit ?? 100000,
+      });
+      return txDryRun(tx, aeSdk.address, { onNode: aeSdk.api });
+    };
+
+    it('has no callError for a successful call', async () => {
+      const result = await dryRun('ok', []);
+      expect(result.callObj.returnType).to.equal('ok');
+      expect(result).not.to.have.property('callError');
+    });
+
+    it('decodes the message of a reverted call', async () => {
+      const result = await dryRun('reverts', []);
+      expect(result.callObj.returnType).to.equal('revert');
+      expect(result.callError).to.equal('call reverted');
+    });
+
+    it('decodes the message of a call that failed with an error', async () => {
+      const result = await dryRun('divides', [0]);
+      expect(result.callObj.returnType).to.equal('error');
+      expect(result.callError).to.equal('Arithmetic error: division by zero');
+    });
+
+    it('decodes the message of an out of gas call', async () => {
+      const result = await dryRun('ok', [], 10);
+      expect(result.callError).to.equal('Out of gas');
+    });
+
+    it('decodes the message of a failed contract creation', async () => {
+      const tx = await buildTxAsync({
+        tag: Tag.ContractCreateTx,
+        onNode: aeSdk.api,
+        ownerId: aeSdk.address,
+        code: await contract.$compile(),
+        callData: (contract as any)._calldata.encode('Test', 'init', [0]),
+        gasLimit: 100000,
+      });
+      const result = await txDryRun(tx, aeSdk.address, { onNode: aeSdk.api });
+      expect(result.callError).to.equal('init requires positive');
+    });
   });
 });
